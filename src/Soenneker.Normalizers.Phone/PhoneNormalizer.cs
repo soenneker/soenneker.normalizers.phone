@@ -1,6 +1,5 @@
 ﻿using Soenneker.Normalizers.Phone.Abstract;
 using Soenneker.Normalizers.Base;
-using Soenneker.Extensions.String;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Runtime.CompilerServices;
@@ -16,12 +15,18 @@ public sealed class PhoneNormalizer : BaseNormalizer<string?, string?>, IPhoneNo
 
     protected override string? NormalizeCore(string? input)
     {
-        if (input.IsNullOrWhiteSpace())
+        if (input is null || input.Length < 10)
             return null;
 
         if (input.Length is >= 12 and <= 16 && input[0] == '+' && input[1] != '0' &&
             input.AsSpan(1).IndexOfAnyExceptInRange('0', '9') < 0)
             return input;
+
+        if (input.Length == 10)
+            return input.AsSpan().ContainsAnyExceptInRange('0', '9') ? null : string.Concat("+1", input);
+
+        if (input.Length == 11 && input[0] == '1' && !input.AsSpan(1).ContainsAnyExceptInRange('0', '9'))
+            return string.Concat("+", input);
 
         bool hadPlus = input.AsSpan().TrimStart().StartsWith("+", StringComparison.Ordinal);
 
