@@ -25,6 +25,8 @@ public class PhoneNormalizerTests : HostedUnitTest
     [Arguments("1-412-555-0100", "+14125550100")]
     [Arguments(" +44 20 7946 0958", "+442079460958")]
     [Arguments("011 44 20 7946 0958", "+442079460958")]
+    [Arguments("00442079460958", "+442079460958")]
+    [Arguments("011442079460958", "+442079460958")]
     [Arguments("00 44 20 7946 0958", "+442079460958")]
     public void Normalizes_supported_dialing_forms(string input, string expected)
     {

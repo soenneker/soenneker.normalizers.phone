@@ -28,7 +28,13 @@ public sealed class PhoneNormalizer : BaseNormalizer<string?, string?>, IPhoneNo
         if (input.Length == 11 && input[0] == '1' && !input.AsSpan(1).ContainsAnyExceptInRange('0', '9'))
             return string.Concat("+", input);
 
-        bool hadPlus = input.AsSpan().TrimStart().StartsWith("+", StringComparison.Ordinal);
+        if (input.Length is >= 13 and <= 18 && input[0] == '0' && char.IsAsciiDigit(input[2]))
+        {
+            int prefix = input[1] == '0' ? 2 : input[1] == '1' && input[2] == '1' ? 3 : 0;
+            if (prefix != 0 && input.Length - prefix is >= 11 and <= 15 && input[prefix] != '0' &&
+                !input.AsSpan(prefix).ContainsAnyExceptInRange('0', '9'))
+                return Create("+", input.AsSpan(prefix));
+        }
 
         Span<char> digits = stackalloc char[20]; // enough for 011/00 handling + headroom
         var count = 0;
@@ -50,7 +56,7 @@ public sealed class PhoneNormalizer : BaseNormalizer<string?, string?>, IPhoneNo
         if (count == 11 && digits[0] == '1')
             return Create("+", digits[..11]);
 
-        if (hadPlus)
+        if (input.AsSpan().TrimStart().StartsWith("+", StringComparison.Ordinal))
         {
             if ((uint)count is >= 11 and <= 15 && digits[0] != '0')
                 return Create("+", digits[..count]);
