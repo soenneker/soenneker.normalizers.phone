@@ -42,4 +42,15 @@ public class PhoneNormalizerTests : HostedUnitTest
     {
         _util.Normalize(input).Should().BeNull();
     }
+
+    [Test]
+    public void Long_separator_runs_preserve_prefixes_and_digit_limits()
+    {
+        string gap = new string('-', 96);
+        _util.Normalize(new string('\u0131', 96) + "4125550100").Should().Be("+14125550100");
+        _util.Normalize(gap + "412" + gap + "5550100").Should().Be("+14125550100");
+        _util.Normalize("011" + gap + "123456789012345" + gap).Should().Be("+123456789012345");
+        _util.Normalize("011" + gap + "1234567890123456").Should().BeNull();
+        _util.Normalize("+" + gap + "00442079460958").Should().BeNull();
+    }
 }

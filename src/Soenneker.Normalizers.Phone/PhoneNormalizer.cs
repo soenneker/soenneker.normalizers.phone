@@ -3,6 +3,9 @@ using Soenneker.Normalizers.Base;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Runtime.CompilerServices;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace Soenneker.Normalizers.Phone;
 
@@ -36,56 +39,92 @@ public sealed class PhoneNormalizer : BaseNormalizer<string?, string?>, IPhoneNo
                 return Create("+", input.AsSpan(prefix));
         }
 
-        Span<char> digits = stackalloc char[20]; // enough for 011/00 handling + headroom
-        var count = 0;
+        // Leave room for +1 before the digits and up to 18 digits including 011.
+        Span<char> buffer = stackalloc char[20];
+        int end = 2;
+        if (Vector256.IsHardwareAccelerated && input.Length >= 48)
+        {
+            end = CollectDigits(input, buffer);
+        }
+        else
+        {
+            foreach (char c in input)
+            {
+                if (IsAsciiDigit(c))
+                {
+                    if (end == buffer.Length)
+                        return null;
+                    buffer[end++] = c;
+                }
+            }
+        }
+
+        if (end < 12)
+            return null;
+
+        if (end == 12)
+        {
+            buffer[0] = '+';
+            buffer[1] = '1';
+            return new string(buffer[..12]);
+        }
+
+        if (end == 13 && buffer[2] == '1')
+        {
+            buffer[1] = '+';
+            return new string(buffer[1..13]);
+        }
+
+        int start = 2;
+        if (!input.AsSpan().TrimStart().StartsWith("+", StringComparison.Ordinal))
+        {
+            if (buffer[2] != '0')
+                return null;
+            if (buffer[3] == '0')
+                start += 2;
+            else if (buffer[3] == '1' && buffer[4] == '1')
+                start += 3;
+            else
+                return null;
+        }
+
+        if (end - start is < 11 or > 15 || buffer[start] == '0')
+            return null;
+
+        buffer[start - 1] = '+';
+        return new string(buffer[(start - 1)..end]);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static int CollectDigits(ReadOnlySpan<char> input, Span<char> buffer)
+    {
+        int end = 2;
+        while (input.Length >= 32)
+        {
+            ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(input));
+            // Saturation ensures a non-ASCII character can never narrow to a digit.
+            Vector256<byte> block = Vector256.NarrowWithSaturation(Vector256.LoadUnsafe(ref first), Vector256.LoadUnsafe(ref first, 16));
+            uint mask = Vector256.LessThan(block - Vector256.Create((byte)'0'), Vector256.Create((byte)10)).ExtractMostSignificantBits();
+            if (BitOperations.PopCount(mask) > buffer.Length - end)
+                return -1;
+
+            while (mask != 0)
+            {
+                buffer[end++] = input[BitOperations.TrailingZeroCount(mask)];
+                mask &= mask - 1;
+            }
+            input = input[32..];
+        }
 
         foreach (char c in input)
         {
-            if (IsAsciiDigit(c))
-            {
-                if ((uint)count >= (uint)digits.Length)
-                    return null;
-
-                digits[count++] = c;
-            }
+            if (!IsAsciiDigit(c))
+                continue;
+            if (end == buffer.Length)
+                return -1;
+            buffer[end++] = c;
         }
-
-        if (count == 10)
-            return Create("+1", digits[..10]);
-
-        if (count == 11 && digits[0] == '1')
-            return Create("+", digits[..11]);
-
-        if (input.AsSpan().TrimStart().StartsWith("+", StringComparison.Ordinal))
-        {
-            if ((uint)count is >= 11 and <= 15 && digits[0] != '0')
-                return Create("+", digits[..count]);
-
-            return null;
-        }
-
-        if (count > 11)
-        {
-            // 011XXXXXXXX...
-            if (count >= 3 && digits[0] == '0' && digits[1] == '1' && digits[2] == '1')
-            {
-                int len = count - 3;
-                if ((uint)len is >= 11 and <= 15 && digits[3] != '0')
-                    return Create("+", digits.Slice(3, len));
-                return null;
-            }
-
-            // 00XXXXXXXX...
-            if (count >= 2 && digits[0] == '0' && digits[1] == '0')
-            {
-                int len = count - 2;
-                if ((uint)len is >= 11 and <= 15 && digits[2] != '0')
-                    return Create("+", digits.Slice(2, len));
-                return null;
-            }
-        }
-
-        return null;
+        return end;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
